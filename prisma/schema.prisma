@@ -1,0 +1,183 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AccountType {
+  INDIVIDUAL
+  BUSINESS
+}
+
+enum TransactionType {
+  SWAP
+  DEPOSIT
+  WITHDRAW
+  BORROW
+  REPAY
+  FIAT_DEPOSIT
+  FIAT_WITHDRAWAL
+}
+
+enum TransactionStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+model User {
+  id              String          @id @default(cuid())
+  email           String          @unique
+  passwordHash    String
+  accountType     AccountType
+  fullName        String?
+  phone           String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  // Связи
+  wallet          Wallet?
+  card            Card?
+  businessAccount BusinessAccount?
+  transactions    Transaction[]
+  aavePositions   AavePosition[]
+  apiKeys         PartnerApiKey[]
+
+  @@index([email])
+  @@index([accountType])
+}
+
+model Wallet {
+  id                  String      @id @default(cuid())
+  userId              String      @unique
+  address             String      @unique
+  encryptedPrivateKey String      // Зашифрованный приватный ключ
+  encryptedMnemonic   String?     // Зашифрованная мнемоническая фраза
+  network             String      @default("ethereum")
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+
+  // Связи
+  user                User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions        Transaction[]
+
+  @@index([address])
+  @@index([userId])
+}
+
+model Card {
+  id              String      @id @default(cuid())
+  userId          String      @unique
+  encryptedNumber String      // Зашифрованный номер карты
+  cardholderName  String
+  expiryMonth     String
+  expiryYear      String
+  bankName        String?
+  isDefault       Boolean     @default(false)
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  // Связи
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model BusinessAccount {
+  id              String      @id @default(cuid())
+  userId          String      @unique
+  companyName     String
+  inn             String      // ИНН
+  kpp             String?     // КПП
+  accountNumber   String      // Расчетный счет
+  bik             String      // БИК
+  bankName        String
+  correspondentAccount String? // Корреспондентский счет
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  // Связи
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Transaction {
+  id              String            @id @default(cuid())
+  userId          String
+  type            TransactionType
+  fromToken       String
+  toToken         String
+  amount          Decimal           @db.Decimal(20, 8)
+  fee             Decimal           @db.Decimal(20, 8) @default(0)
+  txHash          String?           @unique
+  status          TransactionStatus @default(PENDING)
+  metadata        Json?             // Дополнительные данные транзакции
+  errorMessage    String?
+  completedAt     DateTime?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  // Связи
+  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([type])
+  @@index([status])
+  @@index([createdAt])
+  @@index([txHash])
+}
+
+model AavePosition {
+  id              String      @id @default(cuid())
+  userId          String
+  token           String      // Символ токена (USDC, USDT, ETH, etc)
+  depositedAmount Decimal     @db.Decimal(20, 8) @default(0)
+  borrowedAmount  Decimal     @db.Decimal(20, 8) @default(0)
+  apy             Float       @default(0)
+  healthFactor    Float       @default(0)
+  isCollateral    Boolean     @default(false)
+  lastUpdated     DateTime    @default(now())
+  createdAt       DateTime    @default(now())
+
+  // Связи
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, token])
+  @@index([userId])
+  @@index([healthFactor])
+}
+
+model PartnerApiKey {
+  id              String      @id @default(cuid())
+  userId          String
+  partnerName     String
+  keyHash         String      @unique // Хеш API ключа
+  rateLimit       Int         @default(100) // Запросов в час
+  isActive        Boolean     @default(true)
+  lastUsed        DateTime?
+  createdAt       DateTime    @default(now())
+  expiresAt       DateTime?
+
+  // Связи
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([keyHash])
+  @@index([isActive])
+}
+
+model WebhookEvent {
+  id              String      @id @default(cuid())
+  eventType       String
+  payload         Json
+  status          String      @default("pending") // pending, delivered, failed
+  attempts        Int         @default(0)
+  lastAttempt     DateTime?
+  errorMessage    String?
+  createdAt       DateTime    @default(now())
+
+  @@index([eventType])
+  @@index([status])
+  @@index([createdAt])
+}
